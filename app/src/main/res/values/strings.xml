@@ -1,0 +1,32 @@
+<resources>
+    <string name="app_name">Vehicle Dashboard</string>
+
+    <string name="vehicles_title">My vehicles</string>
+    <string name="details_title">Vehicle details</string>
+    <string name="back">Back</string>
+    <string name="retry">Retry</string>
+    <string name="refresh">Refresh</string>
+    <string name="refreshing">Refreshing…</string>
+
+    <string name="empty_vehicles">No vehicles found.</string>
+    <string name="empty_vehicle">This vehicle is no longer available.</string>
+
+    <string name="error_no_network">No network connection.</string>
+    <string name="error_timeout">The server took too long to respond.</string>
+    <string name="error_not_found">Vehicle not found.</string>
+    <string name="error_unknown">Something went wrong.</string>
+    <string name="refresh_failed">Refresh failed. %1$s Showing earlier data.</string>
+
+    <string name="battery">Battery</string>
+    <string name="range">Estimated range</string>
+    <string name="speed">Current speed</string>
+    <string name="odometer">Odometer</string>
+    <string name="connectivity">Connectivity</string>
+    <string name="last_updated">Last updated</string>
+    <string name="list_battery">Battery %1$s</string>
+    <string name="list_range">Range %1$s</string>
+
+    <string name="status_online">Online</string>
+    <string name="status_offline">Offline</string>
+    <string name="status_unknown">Unknown</string>
+</resources>
