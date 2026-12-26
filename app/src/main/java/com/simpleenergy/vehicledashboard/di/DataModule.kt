@@ -6,9 +6,12 @@ import android.net.NetworkCapabilities
 import androidx.room.Room
 import com.simpleenergy.vehicledashboard.data.local.VehicleDao
 import com.simpleenergy.vehicledashboard.data.local.VehicleDatabase
-import com.simpleenergy.vehicledashboard.data.remote.FakeApiConfig
-import com.simpleenergy.vehicledashboard.data.remote.FakeVehicleRemoteDataSource
+import com.simpleenergy.vehicledashboard.data.remote.MockApiConfig
+import com.simpleenergy.vehicledashboard.data.remote.MockVehicleServerInterceptor
+import com.simpleenergy.vehicledashboard.data.remote.RetrofitVehicleRemoteDataSource
+import com.simpleenergy.vehicledashboard.data.remote.VehicleApi
 import com.simpleenergy.vehicledashboard.data.remote.VehicleRemoteDataSource
+import com.simpleenergy.vehicledashboard.data.remote.createVehicleApi
 import com.simpleenergy.vehicledashboard.data.repository.VehicleRepositoryImpl
 import com.simpleenergy.vehicledashboard.domain.repository.VehicleRepository
 import dagger.Binds
@@ -20,6 +23,7 @@ import dagger.hilt.components.SingletonComponent
 import java.time.Clock
 import javax.inject.Singleton
 import kotlin.random.Random
+import okhttp3.OkHttpClient
 
 @Module
 @InstallIn(SingletonComponent::class)
@@ -27,6 +31,9 @@ abstract class RepositoryModule {
     @Binds
     @Singleton
     abstract fun bindVehicleRepository(impl: VehicleRepositoryImpl): VehicleRepository
+
+    @Binds
+    abstract fun bindRemoteDataSource(impl: RetrofitVehicleRemoteDataSource): VehicleRemoteDataSource
 }
 
 @Module
@@ -44,17 +51,19 @@ object DatabaseModule {
 @Module
 @InstallIn(SingletonComponent::class)
 object RemoteModule {
-    // To try a particular state, change the FakeApiConfig rates here (see README).
+    // For a real server, drop the mock interceptor and change the base URL in VehicleApi.
+    // To try a particular state, change the MockApiConfig rates here (see README).
     @Provides
     @Singleton
-    fun provideRemoteDataSource(@ApplicationContext context: Context): VehicleRemoteDataSource {
+    fun provideVehicleApi(@ApplicationContext context: Context): VehicleApi {
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        return FakeVehicleRemoteDataSource(
-            config = FakeApiConfig(),
+        val mockServer = MockVehicleServerInterceptor(
+            config = MockApiConfig(),
             random = Random.Default,
             clock = Clock.systemUTC(),
             isOnline = { connectivity.hasInternet() },
         )
+        return createVehicleApi(OkHttpClient.Builder().addInterceptor(mockServer).build())
     }
 
     private fun ConnectivityManager.hasInternet(): Boolean =

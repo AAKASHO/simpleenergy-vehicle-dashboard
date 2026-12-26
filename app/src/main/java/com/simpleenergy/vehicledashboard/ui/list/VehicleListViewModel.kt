@@ -43,6 +43,9 @@ class VehicleListViewModel @Inject constructor(
 
     private var requestJob: Job? = null
 
+    // Tells "the vehicles were removed" apart from "they have not been read yet".
+    private var hasShownVehicles = false
+
     // Refreshing in init, not from the screen, means a rotation does not fetch again.
     init {
         refresh()
@@ -51,6 +54,7 @@ class VehicleListViewModel @Inject constructor(
     /** First load, Retry and the Refresh button. */
     fun refresh() {
         if (requestJob?.isActive == true) return
+        hasShownVehicles = false
         request.value = Request(isRunning = true)
         requestJob = viewModelScope.launch {
             request.value = when (val result = refreshVehicles()) {
@@ -61,10 +65,14 @@ class VehicleListViewModel @Inject constructor(
     }
 
     private fun toUiState(cached: List<Vehicle>, request: Request): VehicleListUiState = when {
-        cached.isNotEmpty() ->
+        cached.isNotEmpty() -> {
+            hasShownVehicles = true
             VehicleListUiState.Success(cached, request.isRunning, request.error)
+        }
         request.error != null -> VehicleListUiState.Error(request.error)
         request.serverCount == 0 -> VehicleListUiState.Empty
+        // The last one was deleted, for example by the details screen.
+        hasShownVehicles && !request.isRunning -> VehicleListUiState.Empty
         // Still fetching, or the saved rows have not been emitted yet.
         else -> VehicleListUiState.Loading
     }

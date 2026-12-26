@@ -134,4 +134,15 @@ class VehicleRepositoryImplTest {
 
         repository.refreshVehicles()
     }
+
+    @Test
+    fun `keeps saved vehicles when no record in a response is usable`() = runTest {
+        seed(dto)
+        remote.vehicles = listOf(dto.copy(id = null), dto.copy(id = " "))
+
+        val result = repository.refreshVehicles()
+
+        assertEquals(DataResult.Error(DataError.UNKNOWN), result)
+        assertEquals(listOf("Simple One"), savedNames())
+    }
 }

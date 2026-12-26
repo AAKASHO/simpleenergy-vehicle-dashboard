@@ -2,7 +2,7 @@ package com.simpleenergy.vehicledashboard.data.remote
 
 import java.io.IOException
 
-/** The "server". A Retrofit-backed implementation could replace the fake one. */
+/** What the repository needs from the server, without any HTTP types. */
 interface VehicleRemoteDataSource {
     /** @throws IOException when the request fails. */
     suspend fun fetchVehicles(): List<VehicleDto>

@@ -107,4 +107,16 @@ class VehicleListViewModelTest {
 
         assertEquals(1, repository.requestCount)
     }
+
+    @Test
+    fun `shows empty when the last saved vehicle is removed`() = runTest(mainDispatcher.dispatcher) {
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+
+        // What the details screen does when the server no longer has the vehicle.
+        repository.cache.value = emptyList()
+        advanceUntilIdle()
+
+        assertEquals(VehicleListUiState.Empty, viewModel.uiState.value)
+    }
 }

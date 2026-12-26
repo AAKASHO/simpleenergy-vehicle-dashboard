@@ -34,9 +34,15 @@ class VehicleRepositoryImpl @Inject constructor(
 
     override suspend fun refreshVehicles(): DataResult<Int> = safeRequest {
         // The list screen uses the id as its item key, and Compose crashes on a repeated key.
-        val vehicles = remote.fetchVehicles().mapNotNull { it.toDomain() }.distinctBy { it.id }
-        dao.replaceAll(vehicles.mapIndexed { position, vehicle -> vehicle.toEntity(position) })
-        DataResult.Success(vehicles.size)
+        val records = remote.fetchVehicles()
+        val vehicles = records.mapNotNull { it.toDomain() }.distinctBy { it.id }
+        // Records but none usable means a broken response, not "no vehicles": keep the cache.
+        if (records.isNotEmpty() && vehicles.isEmpty()) {
+            DataResult.Error(DataError.UNKNOWN)
+        } else {
+            dao.replaceAll(vehicles.mapIndexed { position, vehicle -> vehicle.toEntity(position) })
+            DataResult.Success(vehicles.size)
+        }
     }
 
     override suspend fun refreshVehicle(id: String): DataResult<Unit> = safeRequest {
