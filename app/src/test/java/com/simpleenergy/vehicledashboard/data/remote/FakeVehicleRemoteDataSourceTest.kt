@@ -17,11 +17,12 @@ class FakeVehicleRemoteDataSourceTest {
 
     private val now = Instant.parse("2026-12-24T11:30:00Z")
 
-    private fun source(failureRate: Double = 0.0, emptyListRate: Double = 0.0) =
+    private fun source(failureRate: Double = 0.0, emptyListRate: Double = 0.0, online: Boolean = true) =
         FakeVehicleRemoteDataSource(
             config = FakeApiConfig(delayMillis = 800, failureRate = failureRate, emptyListRate = emptyListRate),
             random = Random(seed = 1),
             clock = Clock.fixed(now, ZoneOffset.UTC),
+            isOnline = { online },
         )
 
     @Test
@@ -35,6 +36,19 @@ class FakeVehicleRemoteDataSourceTest {
     @Test(expected = IOException::class)
     fun `throws when a request is set to fail`() = runTest {
         source(failureRate = 1.0).fetchVehicles()
+    }
+
+    @Test(expected = IOException::class)
+    fun `fails when the phone is offline`() = runTest {
+        source(online = false).fetchVehicles()
+    }
+
+    @Test
+    fun `parses the JSON, leaving absent fields null`() = runTest {
+        val vehicle = source().fetchVehicle("v3")!!
+
+        assertEquals("Gen 1", vehicle.model)
+        assertNull(vehicle.batteryPercent)
     }
 
     @Test

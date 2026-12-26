@@ -1,5 +1,8 @@
 package com.simpleenergy.vehicledashboard.data.repository
 
+import com.simpleenergy.vehicledashboard.data.local.VehicleDao
+import com.simpleenergy.vehicledashboard.data.local.toDomain
+import com.simpleenergy.vehicledashboard.data.local.toEntity
 import com.simpleenergy.vehicledashboard.data.mapper.toDomain
 import com.simpleenergy.vehicledashboard.data.remote.VehicleRemoteDataSource
 import com.simpleenergy.vehicledashboard.domain.model.DataError
@@ -10,24 +13,45 @@ import java.io.IOException
 import java.net.SocketTimeoutException
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 
+/**
+ * The database is the single source of truth: screens only ever read from it, and the
+ * server's answers are written into it. So saved data shows at once and survives a restart,
+ * and a failed refresh leaves it untouched.
+ */
 class VehicleRepositoryImpl @Inject constructor(
     private val remote: VehicleRemoteDataSource,
+    private val dao: VehicleDao,
 ) : VehicleRepository {
 
-    override suspend fun getVehicles(): DataResult<List<Vehicle>> = safeRequest {
+    override fun observeVehicles(): Flow<List<Vehicle>> =
+        dao.observeAll().map { rows -> rows.map { it.toDomain() } }
+
+    override fun observeVehicle(id: String): Flow<Vehicle?> =
+        dao.observeById(id).map { it?.toDomain() }
+
+    override suspend fun refreshVehicles(): DataResult<Int> = safeRequest {
         // The list screen uses the id as its item key, and Compose crashes on a repeated key.
         val vehicles = remote.fetchVehicles().mapNotNull { it.toDomain() }.distinctBy { it.id }
-        DataResult.Success(vehicles)
+        dao.replaceAll(vehicles.mapIndexed { position, vehicle -> vehicle.toEntity(position) })
+        DataResult.Success(vehicles.size)
     }
 
-    override suspend fun getVehicle(id: String): DataResult<Vehicle> = safeRequest {
+    override suspend fun refreshVehicle(id: String): DataResult<Unit> = safeRequest {
         val dto = remote.fetchVehicle(id)
         val vehicle = dto?.toDomain()
         when {
-            dto == null -> DataResult.Error(DataError.NOT_FOUND)
+            dto == null -> {
+                dao.delete(id)
+                DataResult.Error(DataError.NOT_FOUND)
+            }
             vehicle == null -> DataResult.Error(DataError.UNKNOWN)
-            else -> DataResult.Success(vehicle)
+            else -> {
+                dao.upsert(vehicle.toEntity(position = dao.positionOf(id) ?: Int.MAX_VALUE))
+                DataResult.Success(Unit)
+            }
         }
     }
 

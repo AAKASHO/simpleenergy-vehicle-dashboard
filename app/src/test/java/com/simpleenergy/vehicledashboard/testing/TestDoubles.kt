@@ -7,6 +7,10 @@ import com.simpleenergy.vehicledashboard.domain.model.Vehicle
 import com.simpleenergy.vehicledashboard.domain.repository.VehicleRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -34,28 +38,38 @@ fun vehicle(id: String = "v1", batteryPercent: Int? = 80) = Vehicle(
     lastUpdated = null,
 )
 
-/** Answers with whatever the test last assigned. */
+/**
+ * [cache] stands for the database and [server] for the backend. A successful refresh
+ * copies the server into the cache; a failed one leaves the cache alone.
+ */
 class FakeVehicleRepository : VehicleRepository {
-    var vehicles: DataResult<List<Vehicle>> = DataResult.Success(listOf(vehicle()))
-    var details: DataResult<Vehicle> = DataResult.Success(vehicle())
+    val cache = MutableStateFlow<List<Vehicle>>(emptyList())
+    var server = listOf(vehicle())
+    var error: DataError? = null
     var requestCount = 0
         private set
     var requestedId: String? = null
         private set
 
-    override suspend fun getVehicles(): DataResult<List<Vehicle>> {
+    override fun observeVehicles(): Flow<List<Vehicle>> = cache
+
+    override fun observeVehicle(id: String): Flow<Vehicle?> =
+        cache.map { vehicles -> vehicles.firstOrNull { it.id == id } }
+
+    override suspend fun refreshVehicles(): DataResult<Int> {
         requestCount++
-        return vehicles
+        delay(100)
+        error?.let { return DataResult.Error(it) }
+        cache.value = server
+        return DataResult.Success(server.size)
     }
 
-    override suspend fun getVehicle(id: String): DataResult<Vehicle> {
+    override suspend fun refreshVehicle(id: String): DataResult<Unit> {
         requestCount++
         requestedId = id
-        return details
-    }
-
-    fun failEverything(error: DataError) {
-        vehicles = DataResult.Error(error)
-        details = DataResult.Error(error)
+        delay(100)
+        error?.let { return DataResult.Error(it) }
+        cache.value = server
+        return DataResult.Success(Unit)
     }
 }

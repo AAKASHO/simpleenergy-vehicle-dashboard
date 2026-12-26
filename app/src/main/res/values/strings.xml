@@ -15,7 +15,7 @@
     <string name="error_timeout">The server took too long to respond.</string>
     <string name="error_not_found">Vehicle not found.</string>
     <string name="error_unknown">Something went wrong.</string>
-    <string name="refresh_failed">Refresh failed. %1$s Showing earlier data.</string>
+    <string name="refresh_failed">Refresh failed. %1$s Showing saved data.</string>
 
     <string name="battery">Battery</string>
     <string name="range">Estimated range</string>

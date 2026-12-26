@@ -27,6 +27,7 @@ import com.simpleenergy.vehicledashboard.R
 import com.simpleenergy.vehicledashboard.domain.model.Vehicle
 import com.simpleenergy.vehicledashboard.ui.common.LoadingView
 import com.simpleenergy.vehicledashboard.ui.common.MessageView
+import com.simpleenergy.vehicledashboard.ui.common.RefreshFailedMessage
 import com.simpleenergy.vehicledashboard.ui.common.formatKilometres
 import com.simpleenergy.vehicledashboard.ui.common.formatLastUpdated
 import com.simpleenergy.vehicledashboard.ui.common.formatPercent
@@ -88,13 +89,7 @@ private fun VehicleDetails(
         Text(state.vehicle.name, style = MaterialTheme.typography.headlineSmall)
         Text(state.vehicle.model, style = MaterialTheme.typography.bodyLarge)
         VehicleReadings(state.vehicle)
-        state.refreshError?.let { error ->
-            Text(
-                text = stringResource(R.string.refresh_failed, stringResource(error.messageRes())),
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+        state.refreshError?.let { RefreshFailedMessage(it) }
         Button(
             onClick = onRefresh,
             enabled = !state.isRefreshing,
