@@ -5,6 +5,7 @@ import java.net.SocketTimeoutException
 import java.time.Clock
 import kotlin.random.Random
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.Json
 
 /** How badly the fake server behaves. Rates are probabilities from 0.0 to 1.0. */
 data class FakeApiConfig(
@@ -17,26 +18,31 @@ class FakeVehicleRemoteDataSource(
     private val config: FakeApiConfig,
     private val random: Random,
     private val clock: Clock,
+    private val isOnline: () -> Boolean,
 ) : VehicleRemoteDataSource {
 
     override suspend fun fetchVehicles(): List<VehicleDto> {
         simulateNetwork()
         if (random.nextDouble() < config.emptyListRate) return emptyList()
-        return seedVehicles.map(::withLiveReadings)
+        return serverVehicles().map(::withLiveReadings)
     }
 
     override suspend fun fetchVehicle(id: String): VehicleDto? {
         simulateNetwork()
-        return seedVehicles.firstOrNull { it.id == id }?.let(::withLiveReadings)
+        return serverVehicles().firstOrNull { it.id == id }?.let(::withLiveReadings)
     }
 
     /** Waits like a real request would, then fails some of the time. */
     private suspend fun simulateNetwork() {
         delay(config.delayMillis)
+        if (!isOnline()) throw IOException("No network connection")
         if (random.nextDouble() >= config.failureRate) return
         if (random.nextBoolean()) throw SocketTimeoutException("Simulated timeout")
         throw IOException("Simulated loss of network")
     }
+
+    /** Parses the response body, as an HTTP client would. */
+    private fun serverVehicles(): List<VehicleDto> = json.decodeFromString(RESPONSE_BODY)
 
     /**
      * An online vehicle reports fresh speed and time on every request, so that
@@ -52,12 +58,21 @@ class FakeVehicleRemoteDataSource(
     private companion object {
         const val ONLINE = "online"
 
-        /** v3 and v4 carry bad data on purpose, to show how the app copes. */
-        val seedVehicles = listOf(
-            VehicleDto("v1", "Simple One", "Gen 1.5", 82, 172, 34, 1240, ONLINE, null),
-            VehicleDto("v2", "Simple OneS", "Standard", 45, 81, 0, 3875, "offline", "2026-12-23T18:42:00Z"),
-            VehicleDto("v3", "Simple One", "Gen 1", null, null, 21, 9021, ONLINE, null),
-            VehicleDto("v4", "Simple Dot One", "Base", 12, 18, -1, 560, ONLINE, null),
-        )
+        /** New fields added by the server must not break an installed app. */
+        val json = Json { ignoreUnknownKeys = true }
+
+        /** v3 has fields missing and v4 an impossible speed, to show how the app copes. */
+        val RESPONSE_BODY = """
+            [
+              {"id":"v1","name":"Simple One","model":"Gen 1.5","batteryPercent":82,"rangeKm":172,
+               "speedKmh":34,"odometerKm":1240,"status":"online"},
+              {"id":"v2","name":"Simple OneS","model":"Standard","batteryPercent":45,"rangeKm":81,
+               "speedKmh":0,"odometerKm":3875,"status":"offline","lastUpdated":"2026-12-23T18:42:00Z"},
+              {"id":"v3","name":"Simple One","model":"Gen 1","speedKmh":21,"odometerKm":9021,
+               "status":"online"},
+              {"id":"v4","name":"Simple Dot One","model":"Base","batteryPercent":12,"rangeKm":18,
+               "speedKmh":-1,"odometerKm":560,"status":"online"}
+            ]
+        """.trimIndent()
     }
 }

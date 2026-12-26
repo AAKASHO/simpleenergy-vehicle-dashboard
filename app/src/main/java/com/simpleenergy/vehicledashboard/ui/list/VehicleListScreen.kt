@@ -14,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import com.simpleenergy.vehicledashboard.R
 import com.simpleenergy.vehicledashboard.domain.model.Vehicle
 import com.simpleenergy.vehicledashboard.ui.common.LoadingView
 import com.simpleenergy.vehicledashboard.ui.common.MessageView
+import com.simpleenergy.vehicledashboard.ui.common.RefreshFailedMessage
 import com.simpleenergy.vehicledashboard.ui.common.formatKilometres
 import com.simpleenergy.vehicledashboard.ui.common.formatPercent
 import com.simpleenergy.vehicledashboard.ui.common.labelRes
@@ -38,7 +40,7 @@ fun VehicleListRoute(
     viewModel: VehicleListViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    VehicleListScreen(uiState, onVehicleClick, onRetry = viewModel::load)
+    VehicleListScreen(uiState, onVehicleClick, onRefresh = viewModel::refresh)
 }
 
 /** Stateless: renders [uiState] and reports events upwards. */
@@ -47,21 +49,41 @@ fun VehicleListRoute(
 fun VehicleListScreen(
     uiState: VehicleListUiState,
     onVehicleClick: (String) -> Unit,
-    onRetry: () -> Unit,
+    onRefresh: () -> Unit,
 ) {
     Scaffold(
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.vehicles_title)) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.vehicles_title)) },
+                actions = {
+                    if (uiState is VehicleListUiState.Success) {
+                        RefreshAction(uiState.isRefreshing, onRefresh)
+                    }
+                },
+            )
+        },
     ) { padding ->
         val modifier = Modifier.padding(padding)
         when (uiState) {
             VehicleListUiState.Loading -> LoadingView(modifier)
             VehicleListUiState.Empty ->
-                MessageView(stringResource(R.string.empty_vehicles), onRetry, modifier)
+                MessageView(stringResource(R.string.empty_vehicles), onRefresh, modifier)
             is VehicleListUiState.Error ->
-                MessageView(stringResource(uiState.error.messageRes()), onRetry, modifier)
+                MessageView(stringResource(uiState.error.messageRes()), onRefresh, modifier)
             is VehicleListUiState.Success ->
-                VehicleList(uiState.vehicles, onVehicleClick, modifier)
+                Column(modifier) {
+                    uiState.refreshError?.let { RefreshFailedMessage(it, Modifier.padding(16.dp, 8.dp)) }
+                    VehicleList(uiState.vehicles, onVehicleClick)
+                }
         }
+    }
+}
+
+@Composable
+private fun RefreshAction(isRefreshing: Boolean, onRefresh: () -> Unit) {
+    TextButton(onClick = onRefresh, enabled = !isRefreshing) {
+        val label = if (isRefreshing) R.string.refreshing else R.string.refresh
+        Text(stringResource(label))
     }
 }
 

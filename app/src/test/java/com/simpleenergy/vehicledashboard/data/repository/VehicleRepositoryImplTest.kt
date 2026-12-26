@@ -1,5 +1,8 @@
 package com.simpleenergy.vehicledashboard.data.repository
 
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.simpleenergy.vehicledashboard.data.local.VehicleDatabase
 import com.simpleenergy.vehicledashboard.data.remote.VehicleDto
 import com.simpleenergy.vehicledashboard.data.remote.VehicleRemoteDataSource
 import com.simpleenergy.vehicledashboard.domain.model.DataError
@@ -7,70 +10,128 @@ import com.simpleenergy.vehicledashboard.domain.model.DataResult
 import java.io.IOException
 import java.net.SocketTimeoutException
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
 class VehicleRepositoryImplTest {
 
-    private val dto = VehicleDto("v1", "Simple One", "Gen 1.5", 76, 160, 0, 10, "online", null)
+    private val dto = VehicleDto("v1", "Simple One", "Gen 1.5", 76, 160, 0, 10, "online", "2026-12-24T11:30:00Z")
+    private val second = dto.copy(id = "v2", name = "Simple OneS")
 
-    /** A server that answers with whatever the test asks for. */
-    private class StubRemote(private val answer: () -> List<VehicleDto>) : VehicleRemoteDataSource {
-        override suspend fun fetchVehicles() = answer()
-        override suspend fun fetchVehicle(id: String) = answer().firstOrNull { it.id == id }
+    /** A server whose answer, or failure, each test chooses. */
+    private class StubRemote : VehicleRemoteDataSource {
+        var vehicles = emptyList<VehicleDto>()
+        var failure: Exception? = null
+
+        override suspend fun fetchVehicles(): List<VehicleDto> {
+            failure?.let { throw it }
+            return vehicles
+        }
+
+        override suspend fun fetchVehicle(id: String) = fetchVehicles().firstOrNull { it.id == id }
     }
 
-    private fun repositoryReturning(vararg dtos: VehicleDto) =
-        VehicleRepositoryImpl(StubRemote { dtos.toList() })
+    private val remote = StubRemote()
+    private val database = Room.inMemoryDatabaseBuilder(
+        ApplicationProvider.getApplicationContext(),
+        VehicleDatabase::class.java,
+    ).build()
+    private val repository = VehicleRepositoryImpl(remote, database.vehicleDao())
 
-    private fun repositoryThrowing(exception: Exception) =
-        VehicleRepositoryImpl(StubRemote { throw exception })
+    @After
+    fun closeDatabase() = database.close()
+
+    private suspend fun savedNames() = repository.observeVehicles().first().map { it.name }
+
+    private suspend fun seed(vararg dtos: VehicleDto) {
+        remote.vehicles = dtos.toList()
+        repository.refreshVehicles()
+    }
 
     @Test
-    fun `returns vehicles and skips records without an id`() = runTest {
-        val result = repositoryReturning(dto, dto.copy(id = null)).getVehicles()
+    fun `saves vehicles in server order and skips records without an id`() = runTest {
+        remote.vehicles = listOf(second, dto.copy(id = null), dto)
 
-        assertEquals(listOf("v1"), (result as DataResult.Success).data.map { it.id })
+        val result = repository.refreshVehicles()
+
+        assertEquals(DataResult.Success(2), result)
+        assertEquals(listOf("Simple OneS", "Simple One"), savedNames())
     }
 
     @Test
     fun `keeps only the first record when ids repeat`() = runTest {
-        val result = repositoryReturning(dto, dto.copy(name = "Copy")).getVehicles()
+        seed(dto, dto.copy(name = "Copy"))
 
-        assertEquals(listOf("Simple One"), (result as DataResult.Success).data.map { it.name })
+        assertEquals(listOf("Simple One"), savedNames())
+    }
+
+    @Test
+    fun `removes vehicles the server no longer has`() = runTest {
+        seed(dto, second)
+        seed(second)
+
+        assertEquals(listOf("Simple OneS"), savedNames())
+    }
+
+    @Test
+    fun `keeps saved vehicles when a refresh fails`() = runTest {
+        seed(dto)
+        remote.failure = IOException()
+
+        val result = repository.refreshVehicles()
+
+        assertEquals(DataResult.Error(DataError.NO_NETWORK), result)
+        assertEquals(listOf("Simple One"), savedNames())
+    }
+
+    @Test
+    fun `refreshing one vehicle updates it in place`() = runTest {
+        seed(dto, second)
+        remote.vehicles = listOf(dto.copy(name = "Renamed"), second)
+
+        repository.refreshVehicle("v1")
+
+        assertEquals(listOf("Renamed", "Simple OneS"), savedNames())
+    }
+
+    @Test
+    fun `forgets a vehicle the server reports as gone`() = runTest {
+        seed(dto)
+        remote.vehicles = emptyList()
+
+        val result = repository.refreshVehicle("v1")
+
+        assertEquals(DataResult.Error(DataError.NOT_FOUND), result)
+        assertNull(repository.observeVehicle("v1").first())
     }
 
     @Test
     fun `maps a timeout to TIMEOUT`() = runTest {
-        val result = repositoryThrowing(SocketTimeoutException()).getVehicles()
+        remote.failure = SocketTimeoutException()
 
-        assertEquals(DataResult.Error(DataError.TIMEOUT), result)
-    }
-
-    @Test
-    fun `maps a connection failure to NO_NETWORK`() = runTest {
-        val result = repositoryThrowing(IOException()).getVehicle("v1")
-
-        assertEquals(DataResult.Error(DataError.NO_NETWORK), result)
+        assertEquals(DataResult.Error(DataError.TIMEOUT), repository.refreshVehicles())
     }
 
     @Test
     fun `maps an unexpected exception to UNKNOWN`() = runTest {
-        val result = repositoryThrowing(IllegalStateException()).getVehicles()
+        remote.failure = IllegalStateException()
 
-        assertEquals(DataResult.Error(DataError.UNKNOWN), result)
-    }
-
-    @Test
-    fun `reports NOT_FOUND for an id the server does not know`() = runTest {
-        val result = repositoryReturning(dto).getVehicle("missing")
-
-        assertEquals(DataResult.Error(DataError.NOT_FOUND), result)
+        assertEquals(DataResult.Error(DataError.UNKNOWN), repository.refreshVehicle("v1"))
     }
 
     @Test(expected = CancellationException::class)
     fun `lets coroutine cancellation through`() = runTest {
-        repositoryThrowing(CancellationException()).getVehicles()
+        remote.failure = CancellationException()
+
+        repository.refreshVehicles()
     }
 }

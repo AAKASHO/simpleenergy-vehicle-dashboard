@@ -1,8 +1,9 @@
 # Vehicle Dashboard
 
 A two-screen Android app: a list of vehicles and a details screen for each one.
-Data comes from a fake API that is slow and sometimes fails, so that loading,
-error and retry behaviour can be seen.
+Data comes from a fake JSON API that is slow and sometimes fails. Vehicles are
+cached in a Room database, so saved data shows at once and stays on screen when
+the network does not.
 
 ## Build and run
 
@@ -34,6 +35,12 @@ To force a state, change the rates in `di/DataModule.kt`:
 | Longer loading | `FakeApiConfig(delayMillis = 5_000)` |
 | Failed refresh | Keep the defaults and tap Refresh a few times |
 
+Saved vehicles are shown even when requests fail, so clear the app's storage
+first to see the full-screen error.
+
+To see offline behaviour, load the list once, turn on airplane mode and reopen
+the app: the saved vehicles appear with a "No network connection" message.
+
 ## Architecture
 
 One app module with three layers. `ui` and `data` both depend on `domain`;
@@ -44,17 +51,21 @@ ui      Compose screen -> ViewModel
                               |
 domain                     UseCase -> VehicleRepository (interface)
                                               ^
-data                              VehicleRepositoryImpl -> VehicleRemoteDataSource
+data                              VehicleRepositoryImpl -> VehicleRemoteDataSource (JSON)
+                                              |
+                                        Room (source of truth)
 ```
 
-Data flows one way: screens send events up to a ViewModel, and the ViewModel
-publishes a single `StateFlow<UiState>` that the screen renders.
+The screens only read what is in the database. A refresh writes the server's
+answer into the database, and the screen updates from the `Flow`. Each ViewModel
+combines that data with the state of the latest request into one
+`StateFlow<UiState>`.
 
 | Folder | Contents |
 |---|---|
-| `domain` | `Vehicle`, `DataResult`, repository interface, two use cases |
-| `data` | DTO, mapper, fake data source, repository implementation |
-| `ui` | One ViewModel, UiState and screen per destination, navigation |
+| `domain` | `Vehicle`, `DataResult`, repository interface, use cases |
+| `data` | DTO and mapper, fake data source, Room database, repository implementation |
+| `ui` | One ViewModel, UiState and screen per destination, navigation, theme |
 | `di` | Hilt modules |
 
 ### Design decisions
@@ -67,9 +78,14 @@ publishes a single `StateFlow<UiState>` that the screen renders.
   battery above 100%) become `null` and show as a dash. A record without an id is
   dropped because it could not be opened. A missing connectivity status shows as
   "Unknown". If two records share an id, only the first is kept.
-- **A failed refresh keeps the old data.** The details state stays `Success` and
-  carries a `refreshError`, shown as a short message above the button.
-- **Rotation does not reload.** ViewModels load in `init` and survive the
+- **Offline first.** The database is the single source of truth. A failed
+  refresh leaves it untouched; the state stays `Success` and carries a
+  `refreshError`, shown as a short message.
+- **The server decides what exists.** A successful list refresh replaces the
+  cache in one transaction, so removed vehicles disappear.
+- **No WorkManager.** The app never changes data, so there is nothing to sync in
+  the background.
+- **Rotation does not reload.** ViewModels refresh in `init` and survive the
   Activity being recreated. The vehicle id comes from `SavedStateHandle`.
 - **No duplicate requests.** A second Refresh or Retry is ignored while one is
   running.
@@ -83,11 +99,13 @@ publishes a single `StateFlow<UiState>` that the screen renders.
 
 JVM unit tests, no device needed:
 
-- ViewModels: success, empty, error, retry, refresh that succeeds or fails, and
-  ignored duplicate requests, using a fake repository and `StandardTestDispatcher`.
+- ViewModels: saved data shown before fresh data, success, empty, error, retry,
+  failed refresh, and ignored duplicate requests, using a fake repository and
+  `StandardTestDispatcher`.
+- Repository: the real Room database (through Robolectric), including what is
+  kept or removed on refresh, each exception type and cancellation.
 - Mapper: valid data, missing fields, impossible values, unreadable timestamp.
-- Repository: each exception type, unknown id, cancellation.
-- Fake data source and value formatting.
+- Fake data source (delay, failures, offline, JSON parsing) and value formatting.
 
 ## Assumptions
 
@@ -98,11 +116,9 @@ JVM unit tests, no device needed:
 
 ## Limitations
 
-- **The API is fake.** No HTTP or JSON parsing happens, and network errors are
-  simulated, so turning on airplane mode has no effect. A Retrofit implementation
-  of `VehicleRemoteDataSource` would replace the fake without touching other layers.
-- **No local cache.** Old data is kept only in memory. After the app process is
-  killed, it loads again. A Room cache in the repository would fix this.
-- **The list does not refresh** once loaded, so it can be older than the details
-  screen. Pull-to-refresh would be the next addition.
-- No UI tests, dark theme or translations. Units are not localised.
+- **The API is fake.** It returns a JSON string from the app itself, so there is
+  no HTTP. A Retrofit implementation of `VehicleRemoteDataSource` would replace
+  it without touching other layers.
+- **No automatic refresh on reconnect.** After coming back online, tap Refresh.
+- **One database version.** A schema change would need a Room migration.
+- No UI tests or translations. Units are not localised.

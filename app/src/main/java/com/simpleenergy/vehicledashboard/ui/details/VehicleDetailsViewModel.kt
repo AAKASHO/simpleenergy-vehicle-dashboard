@@ -7,25 +7,38 @@ import com.simpleenergy.vehicledashboard.domain.model.DataError
 import com.simpleenergy.vehicledashboard.domain.model.DataResult
 import com.simpleenergy.vehicledashboard.domain.model.Vehicle
 import com.simpleenergy.vehicledashboard.domain.usecase.GetVehicleDetailsUseCase
+import com.simpleenergy.vehicledashboard.domain.usecase.RefreshVehicleDetailsUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @HiltViewModel
 class VehicleDetailsViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
-    private val getVehicleDetails: GetVehicleDetailsUseCase,
+    getVehicleDetails: GetVehicleDetailsUseCase,
+    private val refreshVehicleDetails: RefreshVehicleDetailsUseCase,
 ) : ViewModel() {
+
+    /** How the latest request went. The vehicle itself comes from the cache. */
+    private data class Request(val isRunning: Boolean = false, val error: DataError? = null)
 
     // SavedStateHandle is filled from the navigation arguments and survives process death.
     private val vehicleId: String = checkNotNull(savedStateHandle[ARG_VEHICLE_ID])
 
-    private val _uiState = MutableStateFlow<VehicleDetailsUiState>(VehicleDetailsUiState.Loading)
-    val uiState: StateFlow<VehicleDetailsUiState> = _uiState.asStateFlow()
+    private val request = MutableStateFlow(Request())
+
+    val uiState: StateFlow<VehicleDetailsUiState> =
+        combine(getVehicleDetails(vehicleId), request, ::toUiState).stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            VehicleDetailsUiState.Loading,
+        )
 
     private var requestJob: Job? = null
 
@@ -36,24 +49,20 @@ class VehicleDetailsViewModel @Inject constructor(
     /** First load, Retry and the Refresh button. */
     fun refresh() {
         if (requestJob?.isActive == true) return
-        val shown = _uiState.value as? VehicleDetailsUiState.Success
-        // Only show the full-screen spinner when there is nothing to keep on screen.
-        _uiState.value = shown?.copy(isRefreshing = true, refreshError = null)
-            ?: VehicleDetailsUiState.Loading
+        request.value = Request(isRunning = true)
         requestJob = viewModelScope.launch {
-            _uiState.value = when (val result = getVehicleDetails(vehicleId)) {
-                is DataResult.Success -> VehicleDetailsUiState.Success(result.data)
-                is DataResult.Error -> stateAfterFailure(result.error, shown?.vehicle)
-            }
+            val result = refreshVehicleDetails(vehicleId)
+            request.value = Request(error = (result as? DataResult.Error)?.error)
         }
     }
 
-    private fun stateAfterFailure(error: DataError, previous: Vehicle?): VehicleDetailsUiState =
-        when {
-            previous != null -> VehicleDetailsUiState.Success(previous, refreshError = error)
-            error == DataError.NOT_FOUND -> VehicleDetailsUiState.Empty
-            else -> VehicleDetailsUiState.Error(error)
-        }
+    private fun toUiState(cached: Vehicle?, request: Request): VehicleDetailsUiState = when {
+        cached != null ->
+            VehicleDetailsUiState.Success(cached, request.isRunning, request.error)
+        request.error == DataError.NOT_FOUND -> VehicleDetailsUiState.Empty
+        request.error != null -> VehicleDetailsUiState.Error(request.error)
+        else -> VehicleDetailsUiState.Loading
+    }
 
     companion object {
         const val ARG_VEHICLE_ID = "vehicleId"
