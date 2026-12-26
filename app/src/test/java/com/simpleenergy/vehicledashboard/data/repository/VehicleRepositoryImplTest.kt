@@ -35,6 +35,13 @@ class VehicleRepositoryImplTest {
     }
 
     @Test
+    fun `keeps only the first record when ids repeat`() = runTest {
+        val result = repositoryReturning(dto, dto.copy(name = "Copy")).getVehicles()
+
+        assertEquals(listOf("Simple One"), (result as DataResult.Success).data.map { it.name })
+    }
+
+    @Test
     fun `maps a timeout to TIMEOUT`() = runTest {
         val result = repositoryThrowing(SocketTimeoutException()).getVehicles()
 

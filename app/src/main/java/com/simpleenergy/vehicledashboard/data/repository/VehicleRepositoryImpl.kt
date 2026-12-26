@@ -16,7 +16,9 @@ class VehicleRepositoryImpl @Inject constructor(
 ) : VehicleRepository {
 
     override suspend fun getVehicles(): DataResult<List<Vehicle>> = safeRequest {
-        DataResult.Success(remote.fetchVehicles().mapNotNull { it.toDomain() })
+        // The list screen uses the id as its item key, and Compose crashes on a repeated key.
+        val vehicles = remote.fetchVehicles().mapNotNull { it.toDomain() }.distinctBy { it.id }
+        DataResult.Success(vehicles)
     }
 
     override suspend fun getVehicle(id: String): DataResult<Vehicle> = safeRequest {

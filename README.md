@@ -66,7 +66,7 @@ publishes a single `StateFlow<UiState>` that the screen renders.
 - **Bad data is not guessed.** Missing or impossible readings (negative speed,
   battery above 100%) become `null` and show as a dash. A record without an id is
   dropped because it could not be opened. A missing connectivity status shows as
-  "Unknown".
+  "Unknown". If two records share an id, only the first is kept.
 - **A failed refresh keeps the old data.** The details state stays `Success` and
   carries a `refreshError`, shown as a short message above the button.
 - **Rotation does not reload.** ViewModels load in `init` and survive the
