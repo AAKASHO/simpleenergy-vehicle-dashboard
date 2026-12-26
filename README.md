@@ -25,8 +25,8 @@ Run the unit tests:
 
 ### Seeing the different states
 
-The fake server fails 20% of requests and returns an empty list 10% of the time.
-To force a state, change the rates in `di/DataModule.kt`:
+The fake server fails 20% of requests. It can also return an empty list, which is
+off by default because it clears the saved vehicles. To force a state, change the rates in `di/DataModule.kt`:
 
 | To see | Use |
 |---|---|

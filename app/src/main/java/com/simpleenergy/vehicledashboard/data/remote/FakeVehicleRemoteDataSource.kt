@@ -11,7 +11,8 @@ import kotlinx.serialization.json.Json
 data class FakeApiConfig(
     val delayMillis: Long = 800,
     val failureRate: Double = 0.2,
-    val emptyListRate: Double = 0.1,
+    // Off by default: an empty answer rightly clears the cache, which in a demo looks like lost data.
+    val emptyListRate: Double = 0.0,
 )
 
 class FakeVehicleRemoteDataSource(
